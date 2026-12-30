@@ -119,6 +119,7 @@ fieldset input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor
 fieldset span{display:grid;place-items:center;height:46px;border-radius:12px;background:#432a1d;font-size:18px;font-weight:650}
 fieldset input:checked+span{background:var(--ink);color:#2b1a12}
 fieldset input:focus-visible+span{outline:3px solid var(--blue);outline-offset:2px}
+#rival span{font-size:16px;align-content:center;line-height:1.15}#rival small{font-size:12px;font-weight:500}
 #names{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 #names input{min-width:0;font:inherit;font-size:16px;color:inherit;padding:11px 14px;border:0;border-radius:12px;background:#432a1d;-webkit-user-select:text;user-select:text}
 #best{color:var(--soft);margin-bottom:14px}
@@ -198,6 +199,7 @@ html{touch-action:manipulation}
   <div class="top"><h2 id="st">New game</h2><button class="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
   <form>
     <fieldset id="howMany"><legend>Players</legend><label><input type="radio" name="n" value="1" checked><span>1</span></label><label><input type="radio" name="n" value="2"><span>2</span></label><label><input type="radio" name="n" value="3"><span>3</span></label><label><input type="radio" name="n" value="4"><span>4</span></label></fieldset>
+    <fieldset id="rival"><legend>Computer rival</legend><label><input type="radio" name="v" value="" checked><span>None</span></label><label><input type="radio" name="v" value="dawdle"><span>Dawdle<small>Easy</small></span></label><label><input type="radio" name="v" value="twirl"><span>Twirl<small>Medium</small></span></label><label><input type="radio" name="v" value="whizz"><span>Whizz<small>Hard</small></span></label></fieldset>
     <div id="names"></div>
     <fieldset id="howLong"><legend>Rounds</legend><label><input type="radio" name="r" value="3"><span>3</span></label><label><input type="radio" name="r" value="5" checked><span>5</span></label></fieldset>
     <p id="best"></p>
@@ -222,6 +224,7 @@ html{touch-action:manipulation}
     <dt>Curve</dt><dd>Winding the string the other way makes the top curve the other way, and kick off walls the other way.</dd>
     <dt>Turns</dt><dd>Two spins each round. Pins you knock down on the first spin are cleared for the second. Every new turn starts with all 12.</dd>
     <dt>Scoring</dt><dd>Each fallen pin scores its number once, even if another pin knocked it over. A pin left leaning counts too. All 12 make 700. Clear them all on the first spin and you get a fresh set for the second.</dd>
+    <dt>Rivals</dt><dd>Playing alone? Pick a computer rival under New game. They play with the same tops and pins as you. Tap the board, or press Space, to speed up their spins.</dd>
     <dt>The 200</dt><dd>Its room has no front door. The top has to slip in through a side arch.</dd>
     <dt>Keys</dt><dd>Left and right aim, A and D move the top, W changes the curve, T changes the top. Arrows nudge during a spin. Hold Space and let go near the top of the gauge to launch. C camera, M sound. Once the top has fallen, tap the board to hurry on.</dd>
     <dt>A rumour</dt><dd>“The pin with no front door leaves a light on for whoever finds it.”</dd>
@@ -754,6 +757,47 @@ function newRun(o) {
   run.free = () => { queue.free(); world.free() }
   return run
 }
+// ---------- computer rivals ----------
+// They get the same top, pins and luck as anyone, and only choose: where to start, where to aim, how hard, and when to nudge.
+const RIVALS = {
+  dawdle: { name: 'Dawdle', power: [.22, .48], shaky: .35, fussy: 0, reach: 0 },
+  twirl: { name: 'Twirl', power: [.42, .66], shaky: .25, fussy: .02, reach: 3, floor: 25 },
+  whizz: { name: 'Whizz', power: [.92, 1], shaky: .04, fussy: .12, reach: 4.5, floor: 15 }
+}
+// Start, aim, and how often each pin fell in about 50 full spins from there. Each works mirrored too, with the string wound the other way.
+const LINES = [
+  [0, 0, [.75, .52, .58, .54, .48, .48, .65, .54, .52, .15, .12, .10]],
+  [0, 0.25, [.71, .54, .69, .62, .58, .44, .71, .52, .63, .17, .04, .04]],
+  [0, 0.7, [.51, .68, .66, .57, .57, .45, .72, .55, .62, .21, .11, .04]],
+  [0, 0.95, [.67, .56, .64, .56, .47, .47, .67, .64, .62, .24, .11, .11]],
+  [-2.5, 0.25, [.66, .60, .70, .60, .62, .42, .70, .60, .56, .10, .10, .04]],
+  [-2.5, 0.45, [.68, .72, .76, .74, .62, .52, .80, .68, .64, .12, .12, .02]],
+  [-2.5, 0.7, [.55, .80, .76, .65, .59, .47, .76, .65, .59, .16, .12, .08]],
+  [-2.5, 0.95, [.66, .77, .62, .64, .51, .47, .60, .57, .57, .15, .15, .06]]
+]
+const MIRROR = [1, 0, 3, 2, 5, 4, 6, 8, 7, 10, 9, 11]
+function plan(level, standing, r = Math.random) {
+  const L = RIVALS[level], all = LINES.flatMap(([x, aim, odds]) => [1, -1].map(wind => ({ x: x * wind, aim: aim * wind, wind, worth: PINS.reduce((s, p, i) => s + (standing[i] ? p.value * odds[wind > 0 ? i : MIRROR[i]] : 0), 0) })))
+  let k = r() * all.reduce((s, o) => s + Math.exp(o.worth * L.fussy), 0), pick = all[0]
+  for (const o of all) if ((k -= Math.exp(o.worth * L.fussy)) < 0) { pick = o; break }
+  return { x: pick.x, z: HOME.z, aim: clamp(pick.aim + (r() + r() - 1) * L.shaky, -AIM, AIM), wind: pick.wind, top: 0, power: L.power[0] + (L.power[1] - L.power[0]) * r() }
+}
+// A rival bumps the table when a pin worth having is close, in the same room, and the top is not already heading for it.
+function rivalNudge(run, level) {
+  const L = RIVALS[level], s = run.state
+  if (!L.reach || run.nudges < 1 || run.fallen || run.time < 1.2 || run.time - (run.bumped || 0) < .8) return false
+  let best = null, most = 0
+  for (const q of run.pins) {
+    if (!q || q.down) continue
+    const p = PINS[q.i], dx = p.x - s.x, dz = p.z - s.z, d = Math.hypot(dx, dz)
+    if (d > L.reach || d < 1.2 || DIVIDERS.some(v => (v.z - s.z) * (v.z - p.z) < 0) || p.z < REAR && PART.x.some(x => (x - s.x) * (x - p.x) < 0)) continue
+    const v = p.value / (1 + d * .35); if (v > most) { most = v; best = { dx, dz, d } }
+  }
+  if (!best || most < L.floor * (run.spin < 40 ? .4 : 1)) return false
+  const { dx, dz, d } = best, toward = s.vx * dx + s.vz * dz, wide = Math.abs(s.vx * dz - s.vz * dx) / (Math.hypot(s.vx, s.vz) + 1e-6)
+  if (toward > 0 && wide < 1.1) return false
+  run.bumped = run.time; return run.nudge(dx, dz)
+}
 // ---------- the pull ----------
 // Each bit of string adds spin in proportion to how fast it came off, so a long, quick pull is best.
 // Lengths are shares of the whole string; crooked is how far sideways the hand went, also in string lengths.
@@ -767,7 +811,7 @@ function makePull() {
     },
     get crooked() { return clamp(Math.atan2(this.side, Math.max(.3, this.out)), -.7, .7) } }
 }
-return { TOPS, NUDGES, W, L, WALL, DIV, THICK, FRAME, DT, PINS, PERFECT, DIVIDERS, PART, TOP, PIN, START, HOME, AIM, P, BACK, REAR, clamp, rng, pose, upY, mul, preview, newRun, makePull }
+return { TOPS, NUDGES, W, L, WALL, DIV, THICK, FRAME, DT, PINS, PERFECT, DIVIDERS, PART, TOP, PIN, START, HOME, AIM, P, BACK, REAR, clamp, rng, pose, upY, mul, preview, newRun, makePull, RIVALS, plan, rivalNudge }
 }
 if (typeof module !== 'undefined') module.exports = makeCore
 </script>
@@ -1278,10 +1322,11 @@ function bendRope(points) {
 }
 
 // ---------- game ----------
-const fresh = (names, rounds) => ({ names, rounds, round: 0, who: 0, spin: 0, standing: PINS.map(() => true), marks: names.map(() => []), facts: names.map(() => ({ pins: 0, best: 0, feet: 0, seconds: 0 })) })
+const fresh = (names, rounds, rival = null) => ({ names, rounds, rival, round: 0, who: 0, spin: 0, standing: PINS.map(() => true), marks: names.map(() => []), facts: names.map(() => ({ pins: 0, best: 0, feet: 0, seconds: 0 })) })
 const sum = a => a.reduce((s, x) => s + x, 0), total = i => sum(game.marks[i].flat())
+const theirs = (i = game.who) => !!game.rival && i === 1 // the computer always sits second
 function trusted(g) { // a saved game is only trusted if it has the right shape
-  return g && Array.isArray(g.names) && g.names.length >= 1 && g.names.length <= 4 && g.names.every(n => typeof n === 'string') && (g.rounds === 3 || g.rounds === 5) && g.round >= 0 && g.round < g.rounds && g.names[g.who] !== undefined && (g.spin === 0 || g.spin === 1) && Array.isArray(g.standing) && g.standing.length === 12 && Array.isArray(g.marks) && g.marks.length === g.names.length && g.marks.every(m => Array.isArray(m) && m.every(r => Array.isArray(r) && r.every(Number.isFinite)))
+  return g && Array.isArray(g.names) && g.names.length >= 1 && g.names.length <= 4 && g.names.every(n => typeof n === 'string') && (g.rounds === 3 || g.rounds === 5) && (!g.rival || Object.hasOwn(C.RIVALS, g.rival) && g.names.length === 2) && g.round >= 0 && g.round < g.rounds && g.names[g.who] !== undefined && (g.spin === 0 || g.spin === 1) && Array.isArray(g.standing) && g.standing.length === 12 && Array.isArray(g.marks) && g.marks.length === g.names.length && g.marks.every(m => Array.isArray(m) && m.every(r => Array.isArray(r) && r.every(Number.isFinite)))
 }
 let game = store.get('game'); if (!trusted(game)) game = fresh(['Player 1'], 5)
 let bay = null // the hidden island, while it is open
@@ -1315,7 +1360,10 @@ const aimHint = () => launches < 1 ? 'Pull the red handle down, fast and straigh
 
 function ready(first) { // set the board for the next spin
   state = 'aim'; run = null; pull = keyPull = null; spot = { ...C.HOME }; aim = 0
-  $('#curve').hidden = $('#kind').hidden = false; $('#nudges').hidden = true
+  wind = store.get('wind', 1) === -1 ? -1 : 1; kind = store.get('kind', 0) === 1 ? 1 : 0; think = null
+  if (theirs()) { const to = C.plan(game.rival, game.standing); state = 'think'; think = { t: 0, to, power: 0 }; wind = to.wind; kind = to.top }
+  top = tops[kind]
+  $('#curve').hidden = $('#kind').hidden = !!think; $('#nudges').hidden = true
   if (first) trail.clear(); trail.faint(true)
   let off = 0
   PINS.forEach((p, i) => { // cleared pins wait in a row beside the board
@@ -1324,15 +1372,22 @@ function ready(first) { // set the board for the next spin
     gold[i].material.opacity = up ? 0 : .9
   })
   beacon.group.visible = store.get('beacon', false) === true
-  showScore(); hint(aimHint()); drawAim(); gauge(0)
-  $('#hand').hidden = launches > 0
-  if (first && game.names.length > 1) call('', `${game.names[game.who]}, your turn`, 1900)
+  showScore(); hint(think ? `${game.names[1]} is lining up` : aimHint()); drawAim(); gauge(0)
+  $('#hand').hidden = launches > 0 || !!think
+  if (first && game.names.length > 1) call('', think ? `${game.names[1]}’s turn` : game.rival ? 'Your turn' : `${game.names[game.who]}, your turn`, think ? 1300 : 1900)
+}
+// a rival moves the top into place, turns to its line, then pulls
+let think = null, beat = 0
+function ponder(dt) {
+  const { to } = think, was = think.t, ease = (a, b) => { const k = clamp((think.t - a) / (b - a), 0, 1); return k * k * (3 - 2 * k) }; think.t += dt
+  spot.x = to.x * ease(.5, 1.1); aim = to.aim * ease(.9, 1.7); think.power = to.power * ease(2, 2.35); if (was < 1.75) drawAim(); gauge(think.power)
+  if (think.t > 2.4) launch(to.power, 0)
 }
 function launch(power, crooked) {
   run = C.newRun({ x: spot.x, z: spot.z, aim: clamp(aim - crooked * .5, -1.3, 1.3), power, wind, top: kind, clean: 1 - Math.min(1, Math.abs(crooked) * 2), seed: (Math.random() * 2 ** 31) | 0, standing: game.standing })
-  state = 'run'; launches++; store.set('launches', launches); gone = 0; acc = 0; rush = false; $('#hand').hidden = true; $('#curve').hidden = $('#kind').hidden = true; $('#nudges').hidden = false; showNudges(); trail.clear(); trail.faint(false); slow = 1; slowLeft = 1.6; drawAim()
+  const cpu = theirs(); state = 'run'; think = null; if (!cpu) { launches++; store.set('launches', launches) } gone = 0; acc = 0; rush = false; $('#hand').hidden = true; $('#curve').hidden = $('#kind').hidden = true; $('#nudges').hidden = false; showNudges(); trail.clear(); trail.faint(false); slow = 1; slowLeft = 1.6; drawAim()
   const off = Math.abs(crooked) > .3 ? ', but crooked' : ''
-  hint(launches < 4 && !small ? 'Tap the board to nudge the top that way, twice a spin' : launches < 4 ? 'Tap to nudge the top, twice a spin' : ''); call('', (power > .85 ? 'Full spin' : power > .6 ? 'Strong pull' : power > .35 ? 'Fair pull' : 'Weak pull') + off + `, ${Math.round(power * 100)}%`, 900)
+  hint(cpu ? (game.round < 1 ? 'Tap the board to speed this up' : '') : launches < 4 && !small ? 'Tap the board to nudge the top that way, twice a spin' : launches < 4 ? 'Tap to nudge the top, twice a spin' : ''); call('', (power > .85 ? 'Full spin' : power > .6 ? 'Strong pull' : power > .35 ? 'Fair pull' : 'Weak pull') + off + `, ${Math.round(power * 100)}%`, 900)
   sound.zip(0)
 }
 function finish() {
@@ -1341,7 +1396,7 @@ function finish() {
   const mine = game.marks[game.who][game.round]; lastRun = { score: got, time: run.time, inches: run.inches }
   const f = factsOf(game.who); if (f) { f.pins += run.pins.filter(q => q?.down).length; f.best = Math.max(f.best, got); f.feet += run.inches / 12; f.seconds += run.time }
   hint('')
-  if (run.pins[PINS.length - 1]?.down) store.set('beacon', true) // the 200 fell: its light is there from the next spin on
+  if (run.pins[PINS.length - 1]?.down && !theirs()) store.set('beacon', true) // the 200 fell: its light is there from the next spin on
   $('#nudges').hidden = true
   run.free(); run = null; state = 'tally'; wait = got ? 1.7 : 1.3
   call(got, all ? 'Every pin down!' : got ? (game.spin ? `Round ${game.round + 1}: ${sum(mine)}` : 'One more spin') : game.spin ? 'No pins this time' : 'No pins. One more spin', wait * 1000)
@@ -1359,28 +1414,28 @@ function factsOf(i) { // null for a game saved before these were counted
   const f = game.facts?.[i]; return f && ['pins', 'best', 'feet', 'seconds'].every(k => Number.isFinite(f[k])) ? f : null
 }
 const showNudges = () => { $('#nudges b').textContent = '●'.repeat(run.nudges) + '○'.repeat(C.NUDGES - run.nudges) }
-function nudge(dx, dz) { if (state === 'run' && run.nudge(dx, dz)) { showNudges(); buzz(18); if (launches < 5) hint('') } }
-const hurry = () => { if (state === 'run' && run.fallen) rush = true; else if (state === 'tally') wait = Math.min(wait, .05) }
+function nudge(dx, dz) { if (state === 'run' && !theirs() && run.nudge(dx, dz)) { showNudges(); buzz(18); if (launches < 5) hint('') } }
+const hurry = () => { if (state === 'run' && (run.fallen || theirs())) { rush = true; if (theirs()) hint('') } else if (state === 'tally') wait = Math.min(wait, .05) }
 const buzz = ms => { if (small && sound.on && !calm) try { navigator.vibrate?.(ms) } catch {} }
 let lastSpin = 0, bites = 0
 let slow = 1, slowLeft = 0, rush = false
 function gameOver() {
   state = 'over'; game.round = game.rounds - 1; game.who = 0
-  const t = game.names.map((n, i) => total(i)), high = Math.max(...t), won = game.names.filter((n, i) => t[i] === high), old = best(), record = high > 0 && (!old || high > old.score)
-  if (record) store.set('best' + game.rounds, { score: high, name: won[0] })
-  $('#ot').textContent = game.names.length === 1 ? `You scored ${high}` : won.length > 1 ? `${won.join(' and ')} tie on ${high}` : `${won[0]} wins with ${high}`
-  $('#overSay').textContent = record ? (old ? `A new best for ${game.rounds} rounds. The old one was ${old.score}.` : `That is the first best score for ${game.rounds} rounds.`) : `The best for ${game.rounds} rounds is still ${old ? old.score : 0}.`
+  const t = game.names.map((n, i) => total(i)), high = Math.max(...t), won = game.names.filter((n, i) => t[i] === high), old = best(), mine = game.rival ? t[0] : high, record = mine > 0 && (!old || mine > old.score) // only people set records
+  if (record) store.set('best' + game.rounds, { score: mine, name: game.rival ? 'You' : won[0] })
+  $('#ot').textContent = game.rival ? (won.length > 1 ? `A tie on ${high}` : t[0] === high ? `You win, ${t[0]} to ${t[1]}` : `${won[0]} wins, ${t[1]} to ${t[0]}`) : game.names.length === 1 ? `You scored ${high}` : won.length > 1 ? `${won.join(' and ')} tie on ${high}` : `${won[0]} wins with ${high}`
+  $('#overSay').textContent = record ? (old ? `${mine} is a new best for ${game.rounds} rounds. The old one was ${old.score}.` : `That is the first best score for ${game.rounds} rounds.`) : `${game.rival ? 'Your best' : 'The best'} for ${game.rounds} rounds is still ${old ? old.score : 0}.`
   $('#facts').textContent = !game.names.every((n, i) => factsOf(i)) ? '' : game.names.map((n, i) => { const f = factsOf(i); return (game.names.length > 1 ? n + ': ' : '') + `${f.pins} pins down, best spin ${f.best}, ${Math.round(f.feet)} feet travelled` }).join('\n')
   showScore(); $('#over .sheet').innerHTML = sheet(); $$('dialog[open]').forEach(d => d.close()); $('#over').showModal()
   sound.tune(record ? [523, 659, 784, 1047] : [523, 659, 784])
 }
-function start(names, rounds) { if (run) run.free(); run = null; after = null; trail.clear(); game = fresh(names, rounds); save(); $('#call').classList.remove('show'); $$('#pops i').forEach(e => e.remove()); sound.hum(0); ready(true) }
+function start(names, rounds, rival = null) { if (run) run.free(); run = null; after = null; trail.clear(); game = fresh(names, rounds, rival); save(); $('#call').classList.remove('show'); $$('#pops i').forEach(e => e.remove()); sound.hum(0); ready(true) }
 
 // ---------- aiming ----------
 const M = new T.Matrix4()
 let shownAim = 0
 function drawAim() {
-  dots.visible = state === 'aim'; if (!dots.visible) return
+  dots.visible = state === 'aim' || state === 'think'; if (!dots.visible) return
   shownAim = clamp(aim - (pull ? pull.meter.crooked * .5 : 0), -1.3, 1.3)
   const path = C.preview({ x: spot.x, z: spot.z, aim: shownAim, wind, top: kind }, 10), step = .62
   let n = 0, need = 1.35, [x, z] = path[0]
@@ -1402,7 +1457,7 @@ let grab = null
 function onBeacon(x, y, touch) { const [bx, by] = toScreen(BEACON[0], .7, BEACON[2]); return beacon.group.visible && Math.hypot(x - bx, y - by) < (touch ? 30 : 24) }
 function what(x, y, touch) {
   if ((state === 'aim' || state === 'over') && onBeacon(x, y, touch)) return 'beacon'
-  if (state === 'tally' || state === 'run' && run.fallen) return 'hurry'
+  if (state === 'tally' || state === 'run' && (run.fallen || theirs())) return 'hurry'
   if (state === 'run' && run.nudges > 0) { const p = onPlane(x, y, 0); return p && Math.abs(p.x) < W / 2 + FRAME && Math.abs(p.z) < L / 2 + FRAME ? 'nudge' : null }
   if (state !== 'aim') return null
   const [hx, hy] = toScreen(...HOLD), [tx, ty] = toScreen(spot.x, 1, spot.z), r = touch ? 40 : 30
@@ -1458,6 +1513,7 @@ addEventListener('keydown', e => {
   const k = e.key.toLowerCase()
   if (k === 'm') return $('#mute').click()
   if (k === 'c') return $('#cam').click()
+  if (k === ' ' && state === 'run' && theirs()) { e.preventDefault(); return hurry() }
   if (state === 'run' && k.startsWith('arrow') && !e.repeat) { e.preventDefault(); return nudge(k === 'arrowleft' ? -1 : k === 'arrowright' ? 1 : 0, k === 'arrowup' ? -1 : k === 'arrowdown' ? 1 : 0) }
   if (state !== 'aim' || pull) return
   if (k === 't' && !e.repeat) return swap()
@@ -1525,6 +1581,7 @@ function play(dt) {
   while (acc >= C.DT && !run.done) {
     if (acc < C.DT * 2) { note(old[0], run.top); run.pins.forEach((q, i) => q && note(old[i + 1], q.body)) }
     run.step(); acc -= C.DT
+    if (++beat % 12 === 0 && theirs() && C.rivalNudge(run, game.rival)) showNudges()
   }
   const k = clamp(acc / C.DT, 0, 1)
   blend(top.group, old[0], run.top, k); run.pins.forEach((q, i) => q && blend(pins[i], old[i + 1], q.body, k))
@@ -1545,7 +1602,7 @@ function play(dt) {
   if (run.done) { sound.hum(0); finish() }
 }
 function idle(dt) { // the top waits upright in the launch room; the string winds off it as you pull
-  const out = pull ? pull.meter.out : keyPull ? keyPull.power * .5 : 0, hx = HOLD[0] + (pull ? pull.dx * 3 : 0)
+  const out = pull ? pull.meter.out : keyPull ? keyPull.power * .5 : think ? think.power * .5 : 0, hx = HOLD[0] + (pull ? pull.dx * 3 : 0)
   if (pull) { turn += wind * pull.speed * dt * 26; pull.speed *= Math.exp(-dt * 14); sound.zip(pull.speed); top.arc.value = Math.min(4, pull.speed * .5) } else top.arc.value = 0
   if (keyPull) { keyPull.t += dt; keyPull.power = .5 - .5 * Math.cos(keyPull.t * 3.1); gauge(keyPull.power) }
   const q = C.pose(wind * -Math.cos(shownAim) * .06, -wind * Math.sin(shownAim) * .06, turn)
@@ -1553,7 +1610,7 @@ function idle(dt) { // the top waits upright in the launch room; the string wind
   const reach = pull ? pull.dy : out; let hz = HOLD[2] + reach * 4.5, hy = HOLD[1] + Math.min(1, reach * 5) * 1.1
   if (pull) { const p = onPlane(toScreen(...HOLD)[0] + pull.dx * pull.px, toScreen(...HOLD)[1] + pull.dy * pull.px, hy); if (p) { hz = Math.max(HOLD[2], p.z); handle.position.x = p.x } } else handle.position.x = hx
   handle.position.y = hy; handle.position.z = hz; handle.visible = rope.visible = true
-  const slack = pull || keyPull ? 0 : .5
+  const slack = pull || keyPull || think?.power ? 0 : .5
   rope4[0].set(spot.x + wind * .19, 1.45, spot.z); rope4[1].set(spot.x * .5, 1.42 - slack * .12, (spot.z + L / 2) / 2); rope4[2].set(0, 1.34, L / 2 + FRAME / 2)
   rope4[3].set(handle.position.x * .5, (1.34 + hy) / 2 - slack * .25, (L / 2 + FRAME + hz) / 2); rope4[4].copy(handle.position); bendRope(rope4); tail = 0
 }
@@ -1572,11 +1629,12 @@ function frame(now) {
   const paused = !!document.querySelector('dialog[open]')
   if (paused && state === 'run') sound.hum(0)
   if (!paused) {
-    if (state === 'run') { whip(dt); play(dt) } else if (state === 'tally') { wait -= dt; whip(dt); if (wait <= 0) { const f = after; after = null; f() } }
+    if (state === 'think') ponder(dt)
+    else if (state === 'run') { whip(dt); play(dt) } else if (state === 'tally') { wait -= dt; whip(dt); if (wait <= 0) { const f = after; after = null; f() } }
   }
   tops.forEach(t => { t.group.visible = t === top })
   if (!paused) puffs.step(dt)
-  if (state === 'aim') idle(dt)
+  if (state === 'aim' || state === 'think') idle(dt)
   if (beacon.group.visible) beacon.shine(calm ? .6 : Math.pow(.5 + .5 * Math.sin(now * .0021), 3))
   moveCamera(dt)
   if (!$('#hand').hidden) { const [x, y] = toScreen(...HOLD), h = $('#hand'); h.style.left = x + 'px'; h.style.top = y + 'px'; h.style.setProperty('--far', fullPull() * .85 + 'px') }
@@ -1596,17 +1654,17 @@ const val = n => +$(`#setup input[name=${n}]:checked`).value, tick = (n, v) => {
 function names(list) {
   const n = val('n'), keep = list || $$('#names input').map(i => i.value)
   $('#names').innerHTML = n < 2 ? '' : [...Array(n).keys()].map(i => `<input maxlength="12" aria-label="Name of player ${i + 1}" placeholder="Player ${i + 1}" autocomplete="off" value="${esc(/^Player \d$/.test(keep[i] || '') ? '' : keep[i] || '')}">`).join('')
-  const b = best(val('r')); $('#best').textContent = b ? `Best for ${val('r')} rounds: ${b.score}` : ''; $('#names').hidden = n < 2
+  const b = best(val('r')); $('#best').textContent = b ? `Best for ${val('r')} rounds: ${b.score}` : ''; $('#names').hidden = n < 2; $('#rival').hidden = n > 1
 }
 $('#setup').onchange = e => { if (e.target.type === 'radio') names() }
-const openSetup = () => { tick('n', game.names.length); tick('r', game.rounds); names(game.names); $$('dialog[open]').forEach(d => d.close()); $('#setup').showModal() }
+const openSetup = () => { tick('n', game.rival ? 1 : game.names.length); tick('v', game.rival || ''); tick('r', game.rounds); names(game.rival ? [] : game.names); $$('dialog[open]').forEach(d => d.close()); $('#setup').showModal() }
 $('#newGame').onclick = $('#change').onclick = openSetup
-$('#setup form').onsubmit = e => { e.preventDefault(); const n = val('n'), typed = $$('#names input').map(i => i.value.trim()); $('#setup').close(); start([...Array(n).keys()].map(i => typed[i] || `Player ${i + 1}`), val('r')); canvas.focus({ preventScroll: true }) }
-$('#again').onclick = () => { $('#over').close(); start(game.names, game.rounds) }
+$('#setup form').onsubmit = e => { e.preventDefault(); const n = val('n'), typed = $$('#names input').map(i => i.value.trim()); const rival = n < 2 && $('#setup input[name=v]:checked').value; $('#setup').close(); if (rival) start(['You', C.RIVALS[rival].name], val('r'), rival); else start([...Array(n).keys()].map(i => typed[i] || `Player ${i + 1}`), val('r')); canvas.focus({ preventScroll: true }) }
+$('#again').onclick = () => { $('#over').close(); start(game.names, game.rounds, game.rival) }
 $('#over').addEventListener('close', () => setTimeout(() => { if (state === 'over' && !$('#setup').open) hint('Game finished. Choose New game to play again') }))
 $$('dialog:not(#bay)').forEach(d => { d.querySelector('.close').onclick = () => d.close(); d.addEventListener('pointerdown', e => { if (e.target === d) { const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close() } }) })
 document.addEventListener('visibilitychange', () => sound.sleep(document.hidden || !!bay))
-addEventListener('resize', () => { fit(); if (state === 'aim') drawAim() })
+addEventListener('resize', () => { fit(); if (state === 'aim' || state === 'think') drawAim() })
 
 sound.on = store.get('sound', true); $('#mute').setAttribute('aria-pressed', sound.on)
 setCalm(calm); setCamButton(); fit(); Object.assign(view, whole); setCam(camera, view); ready(false)
