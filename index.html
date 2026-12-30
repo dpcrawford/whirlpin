@@ -2,9 +2,32 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#2b1a12">
 <title>Whirlpin</title>
+<meta name="description" content="Tabletop skittles with a spinning top. Pull the string and send the top from room to room, knocking down wooden pins. For one to four players. Free, no sign-up.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Whirlpin">
+<meta property="og:description" content="Tabletop skittles with a spinning top. Pull the string and send the top from room to room, knocking down wooden pins. For one to four players. Free, no sign-up.">
+<meta property="og:url" content="https://dpcrawford.github.io/whirlpin/">
+<meta property="og:image" content="https://dpcrawford.github.io/whirlpin/preview.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Whirlpin being played">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Cpath d='M13 2h2v7h-2z' fill='%23f0cf9a'/%3E%3Cpath d='M3 10.500h22c0 3-4 4.500-8 5l-3 9-3-9c-4-.5-8-2-8-5z' fill='%23f0cf9a'/%3E%3Cpath d='M3 10.500h22c0 1-.5 1.800-1.200 2.500H4.200C3.500 12.300 3 11.500 3 10.500z' fill='%23e2502f'/%3E%3C/svg%3E">
+<script>
+// zoomed: two fingers can move the page on the play area once it is zoomed in. The last part makes this installable from a website.
+(() => {
+  const v = window.visualViewport, root = document.documentElement
+  v?.addEventListener('resize', () => root.classList.toggle('zoomed', v.scale > 1.01))
+  // a box that opens on its main button still shows its top first
+  addEventListener('focusin', e => { const box = e.target.autofocus && e.target.closest('dialog'); if (box && !box.contains(e.relatedTarget)) requestAnimationFrame(() => { box.scrollTop = 0 }) })
+  if (!/^https?:/.test(location.protocol)) return
+  for (const [rel, href] of [['manifest', 'manifest.webmanifest'], ['apple-touch-icon', 'icon-192.png']]) document.head.append(Object.assign(document.createElement('link'), { rel, href }))
+  if (isSecureContext) navigator.serviceWorker?.register('sw.js').catch(() => {})
+})()
+</script>
 <!--
 Whirlpin: tabletop skittles played with a spinning top. One file, works offline.
 Three.js (MIT) and Rapier (Apache 2.0) are included below under their own licences.
@@ -38,7 +61,7 @@ SOFTWARE.
 *{box-sizing:border-box;margin:0}
 html,body{height:100%;overflow:hidden;background:#2b1a12;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 [hidden]{display:none!important}
-#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:pinch-zoom;outline:none}
 #view.aim{cursor:crosshair}#view.grab{cursor:grab}#view.drag{cursor:grabbing}
 button{font:inherit;color:inherit;background:none;border:0;border-radius:12px;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 :focus-visible{outline:3px solid var(--blue);outline-offset:2px}
@@ -139,6 +162,9 @@ body:not(.calm) #bay[open]{animation:landfall 1.1s cubic-bezier(.6,0,.2,1)}@keyf
 body.calm #bay::before,body.calm #bay .sky,body.calm #bay .shore{transition:none}
 #view.tap{cursor:pointer}
 #bay,#bay h2,#bay small,#bay span{-webkit-user-select:none;user-select:none}
+
+html{touch-action:manipulation}
+.zoomed #bay canvas{touch-action:pinch-zoom}
 </style>
 </head>
 <body>
@@ -175,13 +201,13 @@ body.calm #bay::before,body.calm #bay .sky,body.calm #bay .shore{transition:none
     <div id="names"></div>
     <fieldset id="howLong"><legend>Rounds</legend><label><input type="radio" name="r" value="3"><span>3</span></label><label><input type="radio" name="r" value="5" checked><span>5</span></label></fieldset>
     <p id="best"></p>
-    <button class="main">Start</button>
+    <button class="main" autofocus>Start</button>
   </form>
 </dialog>
 <dialog id="over" aria-labelledby="ot">
   <div class="top"><h2 id="ot"></h2><button class="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
   <p id="overSay"></p><div class="sheet"></div><p id="facts"></p>
-  <div class="pair"><button id="again" class="main">Play again</button><button id="change">Change players</button></div>
+  <div class="pair"><button id="again" class="main" autofocus>Play again</button><button id="change">Change players</button></div>
 </dialog>
 <dialog id="bay" aria-label="Beacon Bay"><div class="sky"><span><small>YOU FOUND</small><h2>Beacon Bay</h2></span></div><div class="shore"><span>Drag to orbit · Scroll to zoom</span><span><button id="bayPlay"></button> <button id="bayExit">Return to Whirlpin</button></span></div></dialog>
 <dialog id="help" aria-labelledby="ht">
