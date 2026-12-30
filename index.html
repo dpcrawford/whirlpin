@@ -226,7 +226,7 @@ html{touch-action:manipulation}
     <dt>Scoring</dt><dd>Each fallen pin scores its number once, even if another pin knocked it over. A pin left leaning counts too. All 12 make 700. Clear them all on the first spin and you get a fresh set for the second.</dd>
     <dt>Rivals</dt><dd>Playing alone? Pick a computer rival under New game. They play with the same tops and pins as you. Tap the board, or press Space, to speed up their spins.</dd>
     <dt>The 200</dt><dd>Its room has no front door. The top has to slip in through a side arch.</dd>
-    <dt>Keys</dt><dd>Left and right aim, A and D move the top, W changes the curve, T changes the top. Arrows nudge during a spin. Hold Space and let go near the top of the gauge to launch. C camera, M sound. Once the top has fallen, tap the board to hurry on.</dd>
+    <dt>Keys</dt><dd>Left and right aim, A and D move the top, W changes the curve, T changes the top. Arrows nudge during a spin. Hold Space and let go near the top of the gauge to launch. C camera, M sound. Once both nudges are used or the top has fallen, tap the board or press Space to hurry on.</dd>
     <dt>A rumour</dt><dd>“The pin with no front door leaves a light on for whoever finds it.”</dd>
   </dl>
   <label class="check"><input type="checkbox" id="calm"><span>Reduce motion: keep the camera still</span></label>
@@ -1414,8 +1414,9 @@ function factsOf(i) { // null for a game saved before these were counted
   const f = game.facts?.[i]; return f && ['pins', 'best', 'feet', 'seconds'].every(k => Number.isFinite(f[k])) ? f : null
 }
 const showNudges = () => { $('#nudges b').textContent = '●'.repeat(run.nudges) + '○'.repeat(C.NUDGES - run.nudges) }
-function nudge(dx, dz) { if (state === 'run' && !theirs() && run.nudge(dx, dz)) { showNudges(); buzz(18); if (launches < 5) hint('') } }
-const hurry = () => { if (state === 'run' && (run.fallen || theirs())) { rush = true; if (theirs()) hint('') } else if (state === 'tally') wait = Math.min(wait, .05) }
+function nudge(dx, dz) { if (state === 'run' && !theirs() && run.nudge(dx, dz)) { showNudges(); buzz(18); if (run.nudges < 1) hint(launches < 8 ? 'Tap once more to speed up the rest of the spin' : ''); else if (launches < 5) hint('') } }
+const spent = () => state === 'run' && (run.fallen || theirs() || run.nudges < 1) // nothing left to do but watch
+const hurry = () => { if (spent()) { rush = true; hint('') } else if (state === 'tally') wait = Math.min(wait, .05) }
 const buzz = ms => { if (small && sound.on && !calm) try { navigator.vibrate?.(ms) } catch {} }
 let lastSpin = 0, bites = 0
 let slow = 1, slowLeft = 0, rush = false
@@ -1457,7 +1458,7 @@ let grab = null
 function onBeacon(x, y, touch) { const [bx, by] = toScreen(BEACON[0], .7, BEACON[2]); return beacon.group.visible && Math.hypot(x - bx, y - by) < (touch ? 30 : 24) }
 function what(x, y, touch) {
   if ((state === 'aim' || state === 'over') && onBeacon(x, y, touch)) return 'beacon'
-  if (state === 'tally' || state === 'run' && (run.fallen || theirs())) return 'hurry'
+  if (state === 'tally' || spent()) return 'hurry'
   if (state === 'run' && run.nudges > 0) { const p = onPlane(x, y, 0); return p && Math.abs(p.x) < W / 2 + FRAME && Math.abs(p.z) < L / 2 + FRAME ? 'nudge' : null }
   if (state !== 'aim') return null
   const [hx, hy] = toScreen(...HOLD), [tx, ty] = toScreen(spot.x, 1, spot.z), r = touch ? 40 : 30
@@ -1513,7 +1514,7 @@ addEventListener('keydown', e => {
   const k = e.key.toLowerCase()
   if (k === 'm') return $('#mute').click()
   if (k === 'c') return $('#cam').click()
-  if (k === ' ' && state === 'run' && theirs()) { e.preventDefault(); return hurry() }
+  if (k === ' ' && spent()) { e.preventDefault(); return hurry() }
   if (state === 'run' && k.startsWith('arrow') && !e.repeat) { e.preventDefault(); return nudge(k === 'arrowleft' ? -1 : k === 'arrowright' ? 1 : 0, k === 'arrowup' ? -1 : k === 'arrowdown' ? 1 : 0) }
   if (state !== 'aim' || pull) return
   if (k === 't' && !e.repeat) return swap()
